@@ -49,6 +49,7 @@
   }
 
   window.markClean = markClean;
+  window.setCurrentName = (name) => { currentName = name; };
   window.clearUserTasksAndMarkClean = (name) => {
     if (selectedName() === name) {
       hideLeaveStatus();
@@ -220,7 +221,9 @@
   }
 
   function fillPreviousTasks(tasks) {
-    hideLeaveStatus();
+    if (leaveStatus !== 'On Duty' && leaveStatus !== 'On Permission' && leaveStatus !== 'First Half Leave') {
+      hideLeaveStatus();
+    }
     clearTaskRows();
     if (!Array.isArray(tasks) || !tasks.length) {
       if (typeof window.addTaskRow === 'function') window.addTaskRow();
@@ -530,39 +533,65 @@
     }
   }
 
+  let todayStatusRequestId = 0;
+  const todayStatusCache = new Map();
+  window.clearTodayStatusCache = () => todayStatusCache.clear();
+
+  function applyStatusData(name, data) {
+    const status = String(data.status || '').trim();
+    const lower = status.toLowerCase();
+    if (lower === 'on leave' || lower === 'first half leave' || lower === 'on permission' || lower === 'on duty' || lower === 'holiday' ||
+        lower.startsWith('on leave') || lower.startsWith('first half leave') || lower.startsWith('on permission') || lower.startsWith('on duty') || lower.startsWith('holiday')) {
+      let leaveType = 'On Leave';
+      if (lower.includes('first half leave')) leaveType = 'First Half Leave';
+      else if (lower.includes('on permission')) leaveType = 'On Permission';
+      else if (lower.includes('on duty')) leaveType = 'On Duty';
+      else if (lower.includes('holiday')) leaveType = 'Holiday';
+      showLeaveStatus(leaveType);
+    } else if (leaveStatus) {
+      hideLeaveStatus();
+    }
+
+    const isFullLeave = lower === 'on leave' || lower.startsWith('on leave') || lower === 'holiday' || lower.startsWith('holiday');
+
+    if (Array.isArray(data.tasks) && data.tasks.length > 0) {
+      if (!isFullLeave) {
+        fillPreviousTasks(data.tasks);
+        if (typeof window.setEditMode === 'function') {
+          window.setEditMode(name, true);
+        }
+      }
+    } else {
+      if (typeof window.setEditMode === 'function') {
+        window.setEditMode('', false);
+      }
+      if (!isFullLeave) {
+        clearTaskRows();
+        if (typeof window.addTaskRow === 'function') window.addTaskRow();
+      }
+    }
+
+    markClean();
+  }
+
   async function loadTodayLeaveStatus(name) {
     if (!name || name === '__ADD_NEW__') return;
+    const reqId = ++todayStatusRequestId;
+
+    if (todayStatusCache.has(name)) {
+      applyStatusData(name, todayStatusCache.get(name));
+    }
+
     try {
       const response = await fetch('/api/previous-status?mode=today&name=' + encodeURIComponent(name));
       const data = await response.json();
       if (!response.ok) return;
 
-      const status = String(data.status || '').trim();
-      const lower = status.toLowerCase();
-      if (lower === 'on leave' || lower === 'first half leave' || lower === 'on permission' || lower === 'on duty' || lower === 'holiday' ||
-          lower.startsWith('on leave') || lower.startsWith('first half leave') || lower.startsWith('on permission') || lower.startsWith('on duty') || lower.startsWith('holiday')) {
-        let leaveType = 'On Leave';
-        if (lower.includes('first half leave')) leaveType = 'First Half Leave';
-        else if (lower.includes('on permission')) leaveType = 'On Permission';
-        else if (lower.includes('on duty')) leaveType = 'On Duty';
-        else if (lower.includes('holiday')) leaveType = 'Holiday';
-        showLeaveStatus(leaveType);
-      } else if (leaveStatus) {
-        hideLeaveStatus();
-      }
+      // Drop stale response if user switched names in the meantime
+      if (reqId !== todayStatusRequestId || selectedName() !== name) return;
 
-      if (Array.isArray(data.tasks) && data.tasks.length > 0) {
-        fillPreviousTasks(data.tasks);
-        if (typeof window.setEditMode === 'function') {
-          window.setEditMode(name, true);
-        }
-      } else {
-        if (typeof window.setEditMode === 'function' && window.isEditMode) {
-          window.setEditMode('', false);
-        }
-      }
-
-      markClean();
+      todayStatusCache.set(name, data);
+      applyStatusData(name, data);
     } catch (error) {
       console.error('Today leave status error:', error);
     }
@@ -644,7 +673,11 @@
 
       refreshDirtyState();
       if (!currentName || !dirty) {
+        if (typeof window.cancelEditMode === 'function') {
+          window.cancelEditMode();
+        }
         currentName = nextName;
+        try { localStorage.setItem('dailyCatchUp_user', nextName); } catch (e) {}
         leaveStatus = '';
         hideLeaveStatus();
         clearTaskRows();
@@ -659,11 +692,16 @@
       const confirmed = await showUnsavedChangeConfirmation();
       if (!confirmed) return;
 
+      if (typeof window.cancelEditMode === 'function') {
+        window.cancelEditMode();
+      }
+
       clearTaskRows();
       hideLeaveStatus();
       if (typeof window.addTaskRow === 'function') window.addTaskRow();
       nameSelect.value = nextName;
       currentName = nextName;
+      try { localStorage.setItem('dailyCatchUp_user', nextName); } catch (e) {}
       leaveStatus = '';
       markClean();
       applyTabOrder();
@@ -713,6 +751,13 @@
     setupUnsavedChangeProtection();
     setupDirtyTracking();
     applyTabOrder();
+
+    const savedName = localStorage.getItem('dailyCatchUp_user');
+    const nameSelect = $('name-select');
+    if (savedName && nameSelect && !nameSelect.value && Array.from(nameSelect.options).some(o => o.value === savedName)) {
+      nameSelect.value = savedName;
+      currentName = savedName;
+    }
 
     const initialName = selectedName();
     if (initialName) loadTodayLeaveStatus(initialName);

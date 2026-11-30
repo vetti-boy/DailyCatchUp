@@ -183,7 +183,7 @@ async function getTodayStatus(spreadsheetId, name) {
   try {
     const { getTodayEntries } = require("../storage");
     const entries = await getTodayEntries();
-    if (entries && entries[name] !== undefined) {
+    if (entries && typeof entries === "object") {
       return String(entries[name] || "").trim();
     }
   } catch (err) {

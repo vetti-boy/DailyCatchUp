@@ -580,12 +580,21 @@ async function syncTodayFromSheet(date) {
 
     const targetDate = date ? String(date).trim() : getZonedTodayDate();
     const sheetName = getCurrentSheetName(targetDate);
-    await ensureSheetExists(spreadsheetId, sheetName);
-
-    const response = await sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: `${sheetName}!A1:ZZ1000`,
-    });
+    
+    let response;
+    try {
+      response = await sheets.spreadsheets.values.get({
+        spreadsheetId,
+        range: `${sheetName}!A1:ZZ1000`,
+      });
+    } catch (readErr) {
+      // If sheet tab doesn't exist yet, ensure it and retry once
+      await ensureSheetExists(spreadsheetId, sheetName);
+      response = await sheets.spreadsheets.values.get({
+        spreadsheetId,
+        range: `${sheetName}!A1:ZZ1000`,
+      });
+    }
 
     const rowsData = response.data.values || [];
     if (rowsData.length === 0) return {};
@@ -636,7 +645,7 @@ async function getTodayEntries(date, { forceSync = false } = {}) {
   let entries = (await redis.hgetall(key)) || {};
 
   const lastSync = Number(entries._lastSyncTime || 0);
-  const isStale = Date.now() - lastSync > 20000; // Auto-sync if last sync was > 20 seconds ago
+  const isStale = Date.now() - lastSync > 180000; // Auto-sync fallback if last sync was > 3 minutes ago
 
   // Automatically sync from Google Sheet if cache is empty or stale (> 20s)
   if (forceSync || Object.keys(entries).length === 0 || isStale) {
