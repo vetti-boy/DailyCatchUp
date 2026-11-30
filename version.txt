@@ -1,3 +1,13 @@
+Commit: 9f53025213e3fa97a36e9baa823c89357b16b79b
+Author: Manoj S <mailfortempusage@gmail.com>
+Date:   Mon Nov 30 17:28:52 2026 +0530
+Subject: feat: add edit option for inputted tasks with replace semantics in sheet and UI
+- Add Edit button (pencil icon) next to Delete button in Today's Status Summary.
+- Support mode: 'replace' in api/submit-task.js to overwrite cell tasks while preserving leave prefixes.
+- Add Edit Mode banner, task loading, and 'Update Tasks' submit action in entry form.
+- Auto-load existing tasks into Edit Mode when selecting a person who has already entered tasks today.
+
+--------------------------------------------------------------------------------
 Commit: e94ce13df443de415146583a6e27054b0c07cb3f
 Author: Manoj S <mailfortempusage@gmail.com>
 Date:   Wed Nov 25 10:51:24 2026 +0530
