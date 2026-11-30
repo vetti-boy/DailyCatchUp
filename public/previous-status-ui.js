@@ -55,6 +55,7 @@
       clearTaskRows();
       if (typeof window.addTaskRow === 'function') window.addTaskRow();
       markClean();
+      if (typeof window.setEditMode === 'function') window.setEditMode('', false);
     }
   };
 
@@ -552,6 +553,13 @@
 
       if (Array.isArray(data.tasks) && data.tasks.length > 0) {
         fillPreviousTasks(data.tasks);
+        if (typeof window.setEditMode === 'function') {
+          window.setEditMode(name, true);
+        }
+      } else {
+        if (typeof window.setEditMode === 'function' && window.isEditMode) {
+          window.setEditMode('', false);
+        }
       }
 
       markClean();

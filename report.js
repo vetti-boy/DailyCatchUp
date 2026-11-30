@@ -78,7 +78,9 @@ function generateReport(rows, knownProjects = []) {
         if (!person || person.trim() === "" || person.trim() === "__PowerAppsId__") continue;
 
         report += `${person}:\n`;
-        htmlReport += `<p style="margin:6px 0px 2px 0px;padding:0px;"><strong><u>${person}:</u></strong> <button class="delete-icon-btn" onclick="deleteDirectEntry('${person}')" title="Delete today's entry for ${person}" style="user-select:none;-webkit-user-select:none;"><svg class="delete-icon-svg" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"></path></svg></button></p>`;
+        const editBtn = `<button class="edit-icon-btn" onclick="editDirectEntry('${person}')" title="Edit today's entry for ${person}" style="user-select:none;-webkit-user-select:none;"><svg class="edit-icon-svg" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>`;
+        const deleteBtn = `<button class="delete-icon-btn" onclick="deleteDirectEntry('${person}')" title="Delete today's entry for ${person}" style="user-select:none;-webkit-user-select:none;"><svg class="delete-icon-svg" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"></path></svg></button>`;
+        htmlReport += `<p style="margin:6px 0px 2px 0px;padding:0px;"><strong><u>${person}:</u></strong> ${editBtn} ${deleteBtn}</p>`;
         copyHtml += `<p style="margin:6px 0px 2px 0px;padding:0px;"><strong><u>${person}:</u></strong></p>`;
 
         if (!tasks || String(tasks).trim() === "") {

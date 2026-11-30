@@ -544,6 +544,7 @@
             text-decoration: underline;
         }
 
+        .edit-icon-btn,
         .delete-icon-btn {
             display: inline-flex;
             align-items: center;
@@ -560,12 +561,21 @@
             box-shadow: none;
         }
 
+        .edit-icon-btn:hover,
         .delete-icon-btn:hover {
             background: transparent;
             border: none;
             box-shadow: none;
             opacity: 1;
             transform: scale(1.15);
+        }
+
+        .edit-icon-svg {
+            display: block;
+            width: 16px;
+            height: 16px;
+            stroke: var(--accent, #00d2ff);
+            filter: drop-shadow(0 0 3px rgba(0, 210, 255, 0.6));
         }
 
         .delete-icon-svg {

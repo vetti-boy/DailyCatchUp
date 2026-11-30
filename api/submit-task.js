@@ -14,7 +14,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const { name, tasks } = req.body || {};
+    const { name, tasks, mode } = req.body || {};
     if (!name || !Array.isArray(tasks)) {
       return res.status(400).json({ error: "Name and tasks array are required." });
     }
@@ -115,9 +115,23 @@ module.exports = async (req, res) => {
 
     const existingCell =
       (rows[targetRowIndex - 1] && rows[targetRowIndex - 1][nameColIndex]) || "";
-    const finalCellText = existingCell
-      ? `${existingCell}\n\n${formattedCellText}`
-      : formattedCellText;
+
+    let finalCellText = "";
+    const isReplaceMode = mode === "replace" || mode === "edit";
+
+    if (isReplaceMode) {
+      // Check if existingCell has a leave status prefix (e.g. First Half Leave, On Permission, On Duty, Holiday)
+      const leavePrefixMatch = existingCell.match(/^(First Half Leave|On Permission|On Duty|Holiday)\b/i);
+      if (leavePrefixMatch && !formattedCellText.toLowerCase().includes(leavePrefixMatch[0].toLowerCase())) {
+        finalCellText = `${leavePrefixMatch[0]}\n\n${formattedCellText}`;
+      } else {
+        finalCellText = formattedCellText;
+      }
+    } else {
+      finalCellText = existingCell
+        ? `${existingCell}\n\n${formattedCellText}`
+        : formattedCellText;
+    }
 
     await sheets.spreadsheets.values.update({
       spreadsheetId,
@@ -127,13 +141,17 @@ module.exports = async (req, res) => {
     });
 
     try {
-      const { setTodayEntry } = require("../storage");
+      const { setTodayEntry, syncTodayFromSheet } = require("../storage");
       await setTodayEntry(cleanName, finalCellText);
+      await syncTodayFromSheet();
     } catch (redisErr) {
       console.warn("Could not sync task to Redis:", redisErr.message);
     }
 
-    return res.status(200).json({ success: true, message: "Tasks saved successfully!" });
+    return res.status(200).json({
+      success: true,
+      message: isReplaceMode ? "Tasks updated successfully!" : "Tasks saved successfully!"
+    });
   } catch (err) {
     console.error("Error saving task:", err);
     return res.status(500).json({ error: err.message || "Unable to save task." });

@@ -134,6 +134,12 @@ User selects Name ➔ Clicks "Use Previous Day Status"
    * Redis is used purely as an ultra-fast in-memory cache for today's catch-up and Teams posting status.
    * `dailycatchup:posted-status` automatically prunes previous day date fields so the Redis hash never accumulates obsolete historical keys.
 
+6. **Task Edit Mode & Replace Semantics:**
+   * Allows modifying already submitted tasks without deleting or manual Google Sheet edits.
+   * `api/submit-task.js` supports `mode: 'replace'`, replacing task text in Google Sheets and Redis while preserving any leave status prefixes (`First Half Leave`, `On Permission`, `On Duty`).
+   * Tab 2 Status Summary renders an Edit button (`✏️`) next to Delete (`🗑️`) for each person.
+   * In Tab 1, selecting a person who already has tasks today automatically loads their tasks into Edit Mode with an active banner and 'Update Tasks' action.
+
 ---
 
 ## 🛠️ Summary of Key Files

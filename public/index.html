@@ -48,6 +48,18 @@
 
     <!-- TAB 1: ENTRY FORM -->
     <div id="tab-entry" class="card tab-content active" data-tilt data-tilt-max="2" data-tilt-speed="400" data-tilt-glare="true" data-tilt-max-glare="0.05">
+        <!-- EDIT MODE BANNER -->
+        <div id="edit-mode-banner" style="display: none; background: rgba(0, 210, 255, 0.08); border: 1px solid var(--accent); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 1.1rem;">✏️</span>
+                <div>
+                    <span style="font-weight: 600; color: var(--accent);">Editing Today's Entry for <span id="edit-mode-person-name"></span></span>
+                    <div style="font-size: 0.8rem; color: var(--muted); margin-top: 2px;">Changes will update and replace today's tasks in Google Sheets & Teams report.</div>
+                </div>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="cancelEditMode()">Cancel Edit</button>
+        </div>
+
         <div class="form-group">
             <div class="label-row">
                 <label>Select Your Name:</label>
@@ -63,7 +75,7 @@
         <button class="btn btn-ghost" onclick="addTaskRow()">+ Add Another Project Task</button>
         <br><br>
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-            <button class="btn btn-primary" style="flex: 2; justify-content: center;" onclick="openConfirmation()">Submit Tasks</button>
+            <button class="btn btn-primary" id="main-submit-btn" style="flex: 2; justify-content: center;" onclick="openConfirmation()">Submit Tasks</button>
             <button class="btn btn-danger" style="flex: 1; justify-content: center;" onclick="deleteSelectedUserEntry()">🗑️ Clear Today's Entry</button>
         </div>
     </div>
@@ -152,8 +164,9 @@
     <!-- SUBMIT CONFIRMATION MODAL -->
     <div id="confirm-modal" class="modal">
         <div class="modal-content" style="border-top: 4px solid var(--accent);">
-            <h3 style="color: var(--accent); margin-bottom: 12px;">Confirm Task Submission</h3>
+            <h3 id="confirm-modal-title" style="color: var(--accent); margin-bottom: 12px;">Confirm Task Submission</h3>
             <p><strong>Name:</strong> <span id="modal-name"></span></p>
+            <p id="confirm-modal-mode-note" style="display:none; font-size: 0.85rem; color: var(--accent); margin-top: 4px; background: rgba(0,210,255,0.08); padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(0,210,255,0.3);">✏️ This update will replace your existing entry in Google Sheets.</p>
             <div id="modal-tasks" style="margin: 12px 0; max-height: 200px; overflow-y: auto;"></div>
             <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px;">
                 <button class="btn btn-ghost" onclick="closeConfirmation()">Cancel</button>
@@ -845,6 +858,114 @@
         }
     }
 
+    window.isEditMode = false;
+    window.editPersonName = '';
+
+    function populateTaskRows(tasks) {
+        const container = document.getElementById('tasks-container');
+        if (!container) return;
+        container.innerHTML = '';
+
+        if (!tasks || tasks.length === 0) {
+            addTaskRow();
+            return;
+        }
+
+        tasks.forEach(t => {
+            addTaskRow();
+            const rows = document.querySelectorAll('.task-row');
+            const row = rows[rows.length - 1];
+            if (!row) return;
+
+            const projectSelect = row.querySelector('.project-select');
+            const taskInput = row.querySelector('.task-input');
+
+            if (projectSelect && t.project) {
+                let found = Array.from(projectSelect.options).find(o => o.value === t.project);
+                if (!found) {
+                    const opt = document.createElement('option');
+                    opt.value = t.project;
+                    opt.textContent = t.project;
+                    projectSelect.insertBefore(opt, projectSelect.querySelector('option[value="__ADD_NEW__"]') || null);
+                }
+                projectSelect.value = t.project;
+            }
+
+            if (taskInput) {
+                taskInput.value = stripHyphens(t.details || t.task || '');
+            }
+        });
+
+        if (typeof updateRemoveButtonsVisibility === 'function') {
+            updateRemoveButtonsVisibility();
+        }
+    }
+
+    async function editDirectEntry(personName) {
+        if (!personName) return;
+
+        // Switch to Entry tab
+        switchTab('entry');
+
+        // Select the name in the dropdown
+        const nameSelect = document.getElementById('name-select');
+        if (nameSelect) {
+            nameSelect.value = personName;
+        }
+
+        showToast(`Loading today's tasks for ${personName}...`, "info");
+        try {
+            const res = await fetch('/api/previous-status?mode=today&name=' + encodeURIComponent(personName));
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "Failed to load entry");
+
+            const tasks = data.tasks || [];
+            if (tasks.length === 0) {
+                showToast(`No tasks found to edit for ${personName}. You can enter new tasks.`, "info");
+                cancelEditMode();
+                return;
+            }
+
+            populateTaskRows(tasks);
+
+            window.isEditMode = true;
+            window.editPersonName = personName;
+
+            const banner = document.getElementById('edit-mode-banner');
+            const personSpan = document.getElementById('edit-mode-person-name');
+            const submitBtn = document.getElementById('main-submit-btn');
+
+            if (banner) banner.style.display = 'flex';
+            if (personSpan) personSpan.textContent = personName;
+            if (submitBtn) submitBtn.textContent = '💾 Update Tasks';
+
+            if (typeof window.markClean === 'function') window.markClean();
+            showToast(`Loaded ${tasks.length} task(s) for ${personName}. Modify and click Update Tasks.`, "success");
+        } catch (e) {
+            showToast(`Error loading entry: ${e.message}`, "error");
+        }
+    }
+    window.editDirectEntry = editDirectEntry;
+
+    function cancelEditMode() {
+        window.isEditMode = false;
+        window.editPersonName = '';
+
+        const banner = document.getElementById('edit-mode-banner');
+        const submitBtn = document.getElementById('main-submit-btn');
+        if (banner) banner.style.display = 'none';
+        if (submitBtn) submitBtn.textContent = 'Submit Tasks';
+
+        const container = document.getElementById('tasks-container');
+        if (container) container.innerHTML = '';
+        addTaskRow();
+        if (typeof window.markClean === 'function') window.markClean();
+
+        const editBtn = document.getElementById('edit-today-status-btn');
+        if (editBtn) editBtn.style.display = 'none';
+    }
+    window.cancelEditMode = cancelEditMode;
+
     function openConfirmation() {
         const name = document.getElementById('name-select').value;
         if (!name || name === '__ADD_NEW__') return showToast("Please select a valid name.", "error");
@@ -877,6 +998,23 @@
         if (!isValid || tasks.length === 0) return showToast("Please complete all project and task fields.", "error");
 
         document.getElementById('modal-name').textContent = name;
+        const confirmTitle = document.getElementById('confirm-modal-title');
+        const confirmNote = document.getElementById('confirm-modal-mode-note');
+        const confirmBtn = document.getElementById('submit-btn');
+
+        if (window.isEditMode && window.editPersonName === name) {
+            if (confirmTitle) confirmTitle.textContent = "Confirm Task Update";
+            if (confirmNote) {
+                confirmNote.textContent = "✏️ This update will replace your existing entry in Google Sheets.";
+                confirmNote.style.display = "block";
+            }
+            if (confirmBtn) confirmBtn.textContent = "Confirm & Update";
+        } else {
+            if (confirmTitle) confirmTitle.textContent = "Confirm Task Submission";
+            if (confirmNote) confirmNote.style.display = "none";
+            if (confirmBtn) confirmBtn.textContent = "Confirm & Save";
+        }
+
         document.getElementById('modal-tasks').innerHTML = tasks.map(t => `<p><b>${t.project}:</b><br>${t.task.replace(/\n/g, '<br>')}</p><br>`).join('');
         document.getElementById('confirm-modal').style.display = 'flex';
     }
@@ -887,10 +1025,12 @@
 
     async function submitFinalData() {
         const submitBtn = document.getElementById('submit-btn');
-        submitBtn.disabled = true;
-        submitBtn.textContent = "Saving...";
-
         const name = document.getElementById('name-select').value;
+        const isEditing = window.isEditMode && window.editPersonName === name;
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = isEditing ? "Updating..." : "Saving...";
+
         const taskRows = document.querySelectorAll('.task-row');
         const tasks = [];
 
@@ -907,14 +1047,21 @@
             const res = await fetch('/api/submit-task', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name, tasks })
+                body: JSON.stringify({
+                    name,
+                    tasks,
+                    mode: isEditing ? 'replace' : 'append'
+                })
             });
 
             const result = await res.json();
             if (result.success) {
-                showToast("Tasks successfully written to Excel!", "success");
+                showToast(isEditing ? "Tasks updated successfully!" : "Tasks successfully saved to Excel!", "success");
                 closeConfirmation();
                 if (typeof window.markClean === 'function') window.markClean();
+                if (isEditing) {
+                    cancelEditMode();
+                }
                 switchTab('status');
             } else {
                 showToast("Error: " + result.error, "error");
@@ -923,7 +1070,7 @@
             showToast("Failed to save tasks to Excel.", "error");
         } finally {
             submitBtn.disabled = false;
-            submitBtn.textContent = "Confirm & Save";
+            submitBtn.textContent = isEditing ? "Confirm & Update" : "Confirm & Save";
         }
     }
 

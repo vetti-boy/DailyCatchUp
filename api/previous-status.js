@@ -179,6 +179,17 @@ async function findLastFilledStatus(spreadsheetId, name, knownProjects) {
 }
 
 async function getTodayStatus(spreadsheetId, name) {
+  // First check ultra-fast Redis cache
+  try {
+    const { getTodayEntries } = require("../storage");
+    const entries = await getTodayEntries();
+    if (entries && entries[name] !== undefined) {
+      return String(entries[name] || "").trim();
+    }
+  } catch (err) {
+    console.warn("Could not read today status from Redis:", err?.message);
+  }
+
   const today = new Date();
   const sheetName = sheetNameFor(today);
   let rows;
