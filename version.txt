@@ -1,3 +1,15 @@
+Commit: 3069f8234c1750bd0bcdb1043487c53526da8a34
+Author: Manoj S <mailfortempusage@gmail.com>
+Date:   Mon Nov 30 18:32:23 2026 +0530
+Subject: feat: streamline task edit flow, buffer selected name, and optimize task loading speed
+- Remove separate edit buttons and edit banners for a cleaner, unified flow.
+- Dynamically toggle submit button between 'Submit Tasks' (empty) and 'Update Tasks' (filled).
+- Buffer selected person in localStorage to auto-select and auto-load tasks on app open.
+- Eliminate redundant Google Sheets fetch for empty task users, cutting latency from ~2s to ~380ms.
+- Add client-side in-memory cache for instant dropdown status switching.
+
+--------------------------------------------------------------------------------
+
 Commit: 9f53025213e3fa97a36e9baa823c89357b16b79b
 Author: Manoj S <mailfortempusage@gmail.com>
 Date:   Mon Nov 30 17:28:52 2026 +0530
