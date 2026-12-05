@@ -378,9 +378,77 @@
         }
     }
 
-    // --- ADD & REMOVE DYNAMIC TASK ROWS ---
+    // --- ADD, REMOVE & REORDER DYNAMIC TASK ROWS ---
+    let draggedTaskRow = null;
+
+    function initTaskContainerDragAndDrop() {
+        const container = document.getElementById('tasks-container');
+        if (!container || container.dataset.dragInit === 'true') return;
+        container.dataset.dragInit = 'true';
+
+        container.addEventListener('dragover', (e) => {
+            if (!draggedTaskRow) return;
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+            const targetRow = e.target.closest('.task-row');
+            if (!targetRow || targetRow === draggedTaskRow || targetRow.parentElement !== container) return;
+
+            const rect = targetRow.getBoundingClientRect();
+            const shouldInsertBefore = e.clientY < rect.top + rect.height / 2;
+            if (shouldInsertBefore) {
+                if (draggedTaskRow.nextElementSibling !== targetRow) {
+                    container.insertBefore(draggedTaskRow, targetRow);
+                }
+            } else {
+                if (targetRow.nextElementSibling !== draggedTaskRow) {
+                    container.insertBefore(draggedTaskRow, targetRow.nextElementSibling);
+                }
+            }
+        });
+
+        container.addEventListener('drop', (e) => {
+            if (!draggedTaskRow) return;
+            e.preventDefault();
+        });
+    }
+
+    function attachTaskRowDragEvents(row) {
+        const handle = row.querySelector('.drag-handle');
+        if (handle) {
+            handle.addEventListener('mousedown', () => {
+                row.draggable = true;
+            });
+            handle.addEventListener('mouseup', () => {
+                if (!row.classList.contains('dragging')) row.draggable = false;
+            });
+        }
+
+        row.addEventListener('dragstart', (e) => {
+            if (!row.draggable) {
+                e.preventDefault();
+                return;
+            }
+            draggedTaskRow = row;
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', '');
+            }
+            requestAnimationFrame(() => row.classList.add('dragging'));
+        });
+
+        row.addEventListener('dragend', () => {
+            row.classList.remove('dragging');
+            row.draggable = false;
+            if (draggedTaskRow === row) draggedTaskRow = null;
+            updateRemoveButtonsVisibility();
+        });
+    }
+
     function addTaskRow() {
         const container = document.getElementById('tasks-container');
+        initTaskContainerDragAndDrop();
+
         const div = document.createElement('div');
         div.className = 'task-row';
         
@@ -393,10 +461,15 @@
         div.innerHTML = `
             <div class="form-group">
                 <div class="label-row">
-                    <label>Project:</label>
-                    <div style="display: flex; gap: 8px;">
-                        <button class="btn btn-ghost btn-sm" onclick="openManageModal('project')">⚙️ Manage Projects</button>
-                        <button class="btn btn-danger btn-sm remove-task-btn" onclick="removeTaskRow(this)">✖️ Remove</button>
+                    <div class="task-row-title">
+                        <span class="drag-handle" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>
+                        <label>Project:</label>
+                    </div>
+                    <div class="task-row-actions">
+                        <button type="button" class="btn btn-ghost btn-sm move-task-btn move-task-up-btn" onclick="moveTaskRow(this, -1)" title="Move project up" aria-label="Move project up">↑</button>
+                        <button type="button" class="btn btn-ghost btn-sm move-task-btn move-task-down-btn" onclick="moveTaskRow(this, 1)" title="Move project down" aria-label="Move project down">↓</button>
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="openManageModal('project')">⚙️ Manage Projects</button>
+                        <button type="button" class="btn btn-danger btn-sm remove-task-btn" onclick="removeTaskRow(this)">✖️ Remove</button>
                     </div>
                 </div>
                 <select class="project-select" onchange="handleDropdownChange(this, 'project')">${projectOptions}</select>
@@ -409,6 +482,7 @@
                 <textarea class="task-input" rows="3" placeholder="Point 1: Details...\nPoint 2: Details..."></textarea>
             </div>
         `;
+        attachTaskRowDragEvents(div);
         container.appendChild(div);
         updateRemoveButtonsVisibility();
     }
@@ -472,13 +546,53 @@
     }
 }
 
+    function moveTaskRow(buttonElem, direction) {
+        const row = buttonElem.closest('.task-row');
+        const container = row ? row.parentElement : null;
+        if (!row || !container) return;
+
+        if (direction < 0 && row.previousElementSibling) {
+            container.insertBefore(row, row.previousElementSibling);
+        } else if (direction > 0 && row.nextElementSibling) {
+            container.insertBefore(row.nextElementSibling, row);
+        } else {
+            return;
+        }
+
+        updateRemoveButtonsVisibility();
+        row.classList.add('task-row-moved');
+        setTimeout(() => row.classList.remove('task-row-moved'), 350);
+
+        if (!buttonElem.disabled) {
+            buttonElem.focus({ preventScroll: true });
+        } else {
+            const fallbackBtn = row.querySelector(direction < 0 ? '.move-task-down-btn' : '.move-task-up-btn');
+            if (fallbackBtn) fallbackBtn.focus({ preventScroll: true });
+        }
+    }
+
     function updateRemoveButtonsVisibility() {
         const rows = document.querySelectorAll('.task-row');
-        rows.forEach(row => {
+        const hasMultiple = rows.length > 1;
+        rows.forEach((row, index) => {
             const removeBtn = row.querySelector('.remove-task-btn');
             if (removeBtn) {
                 // Only show remove button when there are 2 or more task cards
-                removeBtn.style.display = rows.length > 1 ? 'inline-flex' : 'none';
+                removeBtn.style.display = hasMultiple ? 'inline-flex' : 'none';
+            }
+            const dragHandle = row.querySelector('.drag-handle');
+            if (dragHandle) {
+                dragHandle.style.display = hasMultiple ? 'inline-flex' : 'none';
+            }
+            const upBtn = row.querySelector('.move-task-up-btn');
+            if (upBtn) {
+                upBtn.style.display = hasMultiple ? 'inline-flex' : 'none';
+                upBtn.disabled = index === 0;
+            }
+            const downBtn = row.querySelector('.move-task-down-btn');
+            if (downBtn) {
+                downBtn.style.display = hasMultiple ? 'inline-flex' : 'none';
+                downBtn.disabled = index === rows.length - 1;
             }
         });
     }
