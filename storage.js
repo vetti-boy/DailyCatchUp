@@ -493,15 +493,18 @@ async function getPostedStatus(targetDate) {
     isPosted = true;
   }
 
+  const effectiveLastPostedBy = dateMeta?.by || (isPosted ? lastPostedBy : null);
+
   return {
     date: dateToCheck,
     formattedDate: formatDisplayDate(dateToCheck),
     today,
     isPosted,
+    isHoliday: isPosted && effectiveLastPostedBy === "Both Teams Holiday",
     status: isPosted ? "POSTED" : "NOT_POSTED",
     lastPostedDate,
     lastPostedTime: dateMeta?.timestamp || (isPosted ? lastPostedTime : null),
-    lastPostedBy: dateMeta?.by || (isPosted ? lastPostedBy : null),
+    lastPostedBy: effectiveLastPostedBy,
   };
 }
 
@@ -546,6 +549,49 @@ async function setPostedStatus({ date, posted = true, by = "PowerAutomate" } = {
 
 async function resetPostedStatus(date) {
   return setPostedStatus({ date, posted: false });
+}
+
+async function syncHolidayPostedStatus(date) {
+  requireRedis();
+  await ensureRedisInitialized();
+  const targetDate = date ? String(date).trim() : getZonedTodayDate();
+
+  const [people, entries, postedStatus] = await Promise.all([
+    getPeople(),
+    getTodayEntries(targetDate),
+    getPostedStatus(targetDate),
+  ]);
+
+  if (!people || people.length === 0) {
+    return { allTeamsHoliday: false, postedStatus, changed: false };
+  }
+
+  const entryMap = new Map(
+    Object.entries(entries || {}).map(([k, v]) => [k.trim().toLowerCase(), String(v || "").trim()])
+  );
+
+  const allHoliday = people.every(
+    (p) => (entryMap.get(p.name.trim().toLowerCase()) || "").toLowerCase() === "holiday"
+  );
+
+  if (allHoliday) {
+    if (!postedStatus.isPosted) {
+      const updated = await setPostedStatus({
+        date: targetDate,
+        posted: true,
+        by: "Both Teams Holiday",
+      });
+      return { allTeamsHoliday: true, postedStatus: updated, changed: true };
+    }
+    return { allTeamsHoliday: true, postedStatus, changed: false };
+  }
+
+  if (postedStatus.isPosted && postedStatus.lastPostedBy === "Both Teams Holiday") {
+    const updated = await resetPostedStatus(targetDate);
+    return { allTeamsHoliday: false, postedStatus: updated, changed: true };
+  }
+
+  return { allTeamsHoliday: false, postedStatus, changed: false };
 }
 
 function todayCatchUpKey(date) {
@@ -735,6 +781,7 @@ module.exports = {
   getPostedStatus,
   setPostedStatus,
   resetPostedStatus,
+  syncHolidayPostedStatus,
   getZonedTodayDate,
   formatDisplayDate,
   todayCatchUpKey,

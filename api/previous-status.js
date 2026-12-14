@@ -278,12 +278,13 @@ module.exports = async (req, res) => {
       });
 
       try {
-        const { setTodayEntry, deleteTodayEntry } = require("../storage");
+        const { setTodayEntry, deleteTodayEntry, syncHolidayPostedStatus } = require("../storage");
         if (action === "unmark") {
           await deleteTodayEntry(name);
         } else {
           await setTodayEntry(name, statusByAction[action]);
         }
+        await syncHolidayPostedStatus();
       } catch (redisErr) {
         console.warn("Could not sync leave/status to Redis:", redisErr.message);
       }

@@ -72,8 +72,9 @@ module.exports = async (req, res) => {
     });
 
     try {
-      const { deleteTodayEntry } = require("../storage");
+      const { deleteTodayEntry, syncHolidayPostedStatus } = require("../storage");
       await deleteTodayEntry(cleanName);
+      await syncHolidayPostedStatus();
     } catch (redisErr) {
       console.warn("Could not delete task from Redis:", redisErr.message);
     }

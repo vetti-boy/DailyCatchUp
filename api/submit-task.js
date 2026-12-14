@@ -141,9 +141,10 @@ module.exports = async (req, res) => {
     });
 
     try {
-      const { setTodayEntry, syncTodayFromSheet } = require("../storage");
+      const { setTodayEntry, syncTodayFromSheet, syncHolidayPostedStatus } = require("../storage");
       await setTodayEntry(cleanName, finalCellText);
       await syncTodayFromSheet();
+      await syncHolidayPostedStatus();
     } catch (redisErr) {
       console.warn("Could not sync task to Redis:", redisErr.message);
     }

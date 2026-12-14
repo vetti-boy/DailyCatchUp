@@ -14,16 +14,19 @@ function escapeXml(value) {
     .replace(/'/g, "&apos;");
 }
 
-function buildRssFeed({ isPosted, date, lastPostedTime, when = "posted" }) {
+function buildRssFeed({ isPosted, date, lastPostedTime, lastPostedBy, when = "posted" }) {
   const now = new Date().toUTCString();
   const shouldIncludeItem = when === "not-posted" || when === "unposted" ? !isPosted : isPosted;
 
   let item = "";
   if (shouldIncludeItem) {
+    const isHolidaySkip = isPosted && lastPostedBy === "Both Teams Holiday";
     const title = isPosted ? "CatchUp Posted" : "CatchUp Pending";
-    const desc = isPosted
-      ? `Daily Catch Up for ${date} has already been posted to Teams.`
-      : `Daily Catch Up for ${date} is pending and not yet posted to Teams.`;
+    const desc = isHolidaySkip
+      ? `Daily Catch Up for ${date} is skipped because both teams are marked as Holiday.`
+      : (isPosted
+        ? `Daily Catch Up for ${date} has already been posted to Teams.`
+        : `Daily Catch Up for ${date} is pending and not yet posted to Teams.`);
     const guid = `dailycatchup-${isPosted ? "posted" : "pending"}-${date}`;
     const pubDate = lastPostedTime ? new Date(lastPostedTime).toUTCString() : now;
 
@@ -87,6 +90,7 @@ module.exports = async (req, res) => {
         isPosted: statusData.isPosted,
         date: statusData.date,
         lastPostedTime: statusData.lastPostedTime,
+        lastPostedBy: statusData.lastPostedBy,
         when,
       });
 

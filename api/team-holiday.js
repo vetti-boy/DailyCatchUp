@@ -133,23 +133,31 @@ module.exports = async (req, res) => {
       });
     }
 
+    let holidaySyncResult = null;
     try {
-      const { setTodayEntry, deleteTodayEntry } = require("../storage");
-      for (const person of targetPeople) {
+      const { setTodayEntry, deleteTodayEntry, syncHolidayPostedStatus } = require("../storage");
+      for (const name of affectedNames) {
         if (action === "unmark") {
-          await deleteTodayEntry(person.name);
+          await deleteTodayEntry(name);
         } else {
-          await setTodayEntry(person.name, "Holiday");
+          await setTodayEntry(name, "Holiday");
         }
       }
+      holidaySyncResult = await syncHolidayPostedStatus();
     } catch (redisErr) {
       console.warn("Could not sync team holiday to Redis:", redisErr.message);
     }
 
     const teamLabel = team === "BOTH" || team === "ALL" ? "Both Locations (CBE & BLR)" : `${team} Team`;
-    const message = action === "unmark"
+    let message = action === "unmark"
       ? `Holiday status removed for ${affectedNames.length} member(s) of ${teamLabel}.`
       : `Marked today as Holiday for ${affectedNames.length} member(s) of ${teamLabel}.`;
+
+    if (holidaySyncResult?.allTeamsHoliday && holidaySyncResult?.changed) {
+      message += " Both teams are on holiday — post status updated so it will not be posted to Teams.";
+    } else if (!holidaySyncResult?.allTeamsHoliday && holidaySyncResult?.changed) {
+      message += " Post status reset to pending.";
+    }
 
     return res.status(200).json({
       success: true,
@@ -158,6 +166,8 @@ module.exports = async (req, res) => {
       action,
       count: affectedNames.length,
       people: affectedNames,
+      allTeamsHoliday: Boolean(holidaySyncResult?.allTeamsHoliday),
+      postedStatus: holidaySyncResult?.postedStatus || null,
     });
   } catch (error) {
     console.error("Team holiday error:", error);

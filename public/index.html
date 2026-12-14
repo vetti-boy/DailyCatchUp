@@ -845,6 +845,7 @@
             showToast(data.message || `${teamLabel} updated.`, 'success');
             closeTeamHolidayModal();
 
+            if (typeof window.clearTodayStatusCache === 'function') window.clearTodayStatusCache();
             if (typeof loadDailyStatus === 'function') loadDailyStatus();
             const nameSelect = document.getElementById('name-select');
             if (nameSelect && nameSelect.value && typeof window.loadTodayLeaveStatus === 'function') {
@@ -910,6 +911,17 @@
         if (!badge || !text) return;
 
         if (data && data.isPosted) {
+            if (data.isHoliday || data.lastPostedBy === 'Both Teams Holiday') {
+                badge.innerHTML = "🌴 HOLIDAY — NO POST";
+                badge.style.background = "rgba(56, 189, 248, 0.15)";
+                badge.style.color = "var(--accent)";
+                badge.style.borderColor = "rgba(56, 189, 248, 0.4)";
+
+                const dateStr = data.formattedDate || data.date || "today";
+                text.innerHTML = `Both teams marked as Holiday on ${dateStr} — status will not be posted to Teams.`;
+                return;
+            }
+
             badge.innerHTML = "✅ POSTED TO TEAMS";
             badge.style.background = "rgba(40, 167, 69, 0.15)";
             badge.style.color = "#28a745";
