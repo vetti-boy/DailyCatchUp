@@ -12,8 +12,10 @@ module.exports = async (req, res) => {
       const currentYear = getZonedTodayDate().slice(0, 4);
       let currentId = "";
       try {
-        currentId = await getSpreadsheetIdForYear(currentYear, { autoCreate: false });
-      } catch {}
+        currentId = await getSpreadsheetIdForYear(currentYear, { autoCreate: true });
+      } catch (err) {
+        console.warn("Could not auto-create/resolve current year sheet:", err.message);
+      }
 
       let sheets = [];
       try {
