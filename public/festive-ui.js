@@ -66,7 +66,7 @@
       if (forced === 'none' || forced === 'default') return null;
     } catch {}
 
-    if (month === 12 && day >= 24 && day <= 26) return getFestivalConfig('christmas', year, month);
+    if (month === 12 && day >= 24 && day <= 30) return getFestivalConfig('christmas', year, month);
     if ((month === 12 && day === 31) || (month === 1 && day <= 2)) return getFestivalConfig('newyear', year, month);
     return null;
   }
