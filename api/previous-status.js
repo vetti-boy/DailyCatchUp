@@ -1,4 +1,4 @@
-const { getOptions } = require("../storage");
+const { getOptions, getSpreadsheetIdForDate } = require("../storage");
 const {
   sheets,
   getCurrentSheetName,
@@ -108,44 +108,55 @@ function findDateRow(rows, date) {
   return -1;
 }
 
-async function findLastFilledStatus(spreadsheetId, name, knownProjects) {
-  const cache = new Map();
-
-  // Fetch spreadsheet metadata once to obtain all existing sheet titles
-  let existingSheets = new Set();
-  try {
-    const metadata = await sheets.spreadsheets.get({ spreadsheetId });
-    existingSheets = new Set(
-      (metadata.data.sheets || []).map((s) => s.properties.title)
-    );
-  } catch (err) {
-    console.error("Error fetching spreadsheet metadata:", err);
-  }
+async function findLastFilledStatus(name, knownProjects) {
+  const rowsCache = new Map();
+  const sheetsMetaCache = new Map();
 
   const date = new Date();
   date.setHours(12, 0, 0, 0);
   date.setDate(date.getDate() - 1);
 
-  // Search backward up to 60 days
+  // Search backward up to 60 days (supports crossing year boundaries seamlessly)
   for (let daysBack = 1; daysBack <= 60; daysBack++) {
+    const spreadsheetId = await getSpreadsheetIdForDate(date, { autoCreate: false });
+    if (!spreadsheetId) {
+      date.setDate(date.getDate() - 1);
+      continue;
+    }
+
+    if (!sheetsMetaCache.has(spreadsheetId)) {
+      let existingSheets = new Set();
+      try {
+        const metadata = await sheets.spreadsheets.get({ spreadsheetId });
+        existingSheets = new Set(
+          (metadata.data.sheets || []).map((s) => s.properties.title)
+        );
+      } catch (err) {
+        console.error(`Error fetching spreadsheet metadata (${spreadsheetId}):`, err);
+      }
+      sheetsMetaCache.set(spreadsheetId, existingSheets);
+    }
+
+    const existingSheets = sheetsMetaCache.get(spreadsheetId);
     const sheetName = sheetNameFor(date);
 
-    // Skip sheets that do not exist in the Google Spreadsheet
+    // Skip sheets that do not exist in that year's Google Spreadsheet
     if (existingSheets.size > 0 && !existingSheets.has(sheetName)) {
       date.setDate(date.getDate() - 1);
       continue;
     }
 
+    const cacheKey = `${spreadsheetId}:${sheetName}`;
     let rows;
-    if (cache.has(sheetName)) {
-      rows = cache.get(sheetName);
+    if (rowsCache.has(cacheKey)) {
+      rows = rowsCache.get(cacheKey);
     } else {
       try {
         rows = await readSheet(spreadsheetId, sheetName);
       } catch (error) {
         rows = [];
       }
-      cache.set(sheetName, rows);
+      rowsCache.set(cacheKey, rows);
     }
 
     if (rows.length) {
@@ -218,20 +229,17 @@ module.exports = async (req, res) => {
     ).trim();
     if (!name) return res.status(400).json({ error: "Name is required." });
 
-    const spreadsheetId = process.env.SPREADSHEET_ID;
-    if (!spreadsheetId)
-      return res.status(500).json({ error: "SPREADSHEET_ID is not configured." });
-
     if (req.method === "GET") {
       if (String(req.query.mode || "").toLowerCase() === "today") {
-        const status = await getTodayStatus(spreadsheetId, name);
+        const spreadsheetId = await getSpreadsheetIdForDate(new Date(), { autoCreate: false });
+        const status = spreadsheetId ? await getTodayStatus(spreadsheetId, name) : "";
         const options = await getOptions();
         const tasks = parseStatus(status, options.projects || []);
         return res.json({ name, status, tasks });
       }
 
       const options = await getOptions();
-      const result = await findLastFilledStatus(spreadsheetId, name, options.projects || []);
+      const result = await findLastFilledStatus(name, options.projects || []);
 
       if (!result) {
         return res.json({ name, tasks: [] });
@@ -245,6 +253,9 @@ module.exports = async (req, res) => {
     }
 
     if (req.method === "POST") {
+      const spreadsheetId = await getSpreadsheetIdForDate(new Date(), { autoCreate: true });
+      if (!spreadsheetId)
+        return res.status(500).json({ error: "No Google Spreadsheet configured for the current year." });
       const action = String(req.body?.action || "leave").trim().toLowerCase();
       const statusByAction = {
         leave: "On Leave",

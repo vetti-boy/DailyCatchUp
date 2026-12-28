@@ -1,4 +1,4 @@
-const { getPeople } = require("../storage");
+const { getPeople, getSpreadsheetIdForDate } = require("../storage");
 const {
   sheets,
   getCurrentSheetName,
@@ -34,9 +34,9 @@ module.exports = async (req, res) => {
       return res.status(400).json({ error: `No members found for team ${team}.` });
     }
 
-    const spreadsheetId = process.env.SPREADSHEET_ID;
+    const spreadsheetId = await getSpreadsheetIdForDate(new Date(), { autoCreate: true });
     if (!spreadsheetId) {
-      return res.status(500).json({ error: "SPREADSHEET_ID environment variable is not configured." });
+      return res.status(500).json({ error: "No Google Spreadsheet configured for the current year." });
     }
 
     const sheetName = getCurrentSheetName();

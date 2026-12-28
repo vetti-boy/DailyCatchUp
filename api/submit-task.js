@@ -5,7 +5,7 @@ const {
   getValidTodayKeys,
   getColumnLetter,
 } = require("../sheet-helper");
-const { addOption } = require("../storage");
+const { addOption, getSpreadsheetIdForDate } = require("../storage");
 
 module.exports = async (req, res) => {
   if (req.method !== "POST") {
@@ -24,9 +24,9 @@ module.exports = async (req, res) => {
       return res.status(400).json({ error: "A valid name is required." });
     }
 
-    const spreadsheetId = process.env.SPREADSHEET_ID;
+    const spreadsheetId = await getSpreadsheetIdForDate(new Date(), { autoCreate: true });
     if (!spreadsheetId) {
-      return res.status(500).json({ error: "SPREADSHEET_ID environment variable is not configured." });
+      return res.status(500).json({ error: "No Google Spreadsheet configured for the current year." });
     }
 
     const sheetName = getCurrentSheetName();

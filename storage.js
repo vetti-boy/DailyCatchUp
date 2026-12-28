@@ -8,7 +8,9 @@ const REDIS_PEOPLE_KEY = `${REDIS_PREFIX}:people`;
 const REDIS_PEOPLE_TEAMS_KEY = `${REDIS_PREFIX}:people:teams`;
 const REDIS_POSTED_STATUS_KEY = `${REDIS_PREFIX}:posted-status`;
 const REDIS_NAMES_ORDER_KEY = `${REDIS_PREFIX}:names:order`;
+const REDIS_SPREADSHEETS_KEY = `${REDIS_PREFIX}:spreadsheets`;
 const APP_TIME_ZONE = process.env.APP_TIME_ZONE || "Asia/Kolkata";
+const LEGACY_SEED_YEAR = "2026";
 
 const redisUrl = process.env.UPSTASH_REDIS_REST_KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const redisToken = process.env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -67,6 +69,16 @@ async function ensureRedisInitialized() {
       lastPostedDate: "",
     });
   }
+
+  // Seed existing SPREADSHEET_ID as the 2026 sheet if yearly registry is empty
+  if (process.env.SPREADSHEET_ID) {
+    const registryExists = await redis.exists(REDIS_SPREADSHEETS_KEY);
+    if (!registryExists) {
+      await redis.hset(REDIS_SPREADSHEETS_KEY, {
+        [LEGACY_SEED_YEAR]: String(process.env.SPREADSHEET_ID).trim(),
+      });
+    }
+  }
 }
 
 async function getOptions() {
@@ -104,7 +116,7 @@ async function getOrderedNames() {
   if (!ordered) {
     try {
       const { sheets, getCurrentSheetName } = require("./sheet-helper");
-      const spreadsheetId = process.env.SPREADSHEET_ID;
+      const spreadsheetId = await getSpreadsheetIdForDate(new Date(), { autoCreate: false });
       if (spreadsheetId) {
         const sheetName = getCurrentSheetName();
         const res = await sheets.spreadsheets.values.get({
@@ -618,13 +630,117 @@ async function deleteTodayEntry(name, date) {
   await redis.hdel(key, cleanName);
 }
 
+async function getYearlySpreadsheets() {
+  requireRedis();
+  await ensureRedisInitialized();
+  const currentYear = getZonedTodayDate().slice(0, 4);
+  const hash = (await redis.hgetall(REDIS_SPREADSHEETS_KEY)) || {};
+  const entries = Object.entries(hash)
+    .filter(([year, id]) => /^\d{4}$/.test(year) && Boolean(String(id || "").trim()))
+    .map(([year, id]) => {
+      const cleanId = String(id).trim();
+      return {
+        year,
+        spreadsheetId: cleanId,
+        url: `https://docs.google.com/spreadsheets/d/${cleanId}`,
+        isCurrent: year === currentYear,
+      };
+    })
+    .sort((a, b) => b.year.localeCompare(a.year));
+
+  return entries;
+}
+
+async function setYearlySpreadsheet(year, urlOrId) {
+  requireRedis();
+  const y = validateYear(year);
+  const { extractSpreadsheetId } = require("./sheet-helper");
+  const cleanId = extractSpreadsheetId(urlOrId);
+  if (!cleanId) {
+    throw new Error("Please provide a valid Google Spreadsheet URL or ID.");
+  }
+  await ensureRedisInitialized();
+  await redis.hset(REDIS_SPREADSHEETS_KEY, { [y]: cleanId });
+  return getYearlySpreadsheets();
+}
+
+async function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function getSpreadsheetIdForYear(year, { autoCreate = true } = {}) {
+  requireRedis();
+  const y = validateYear(year);
+  await ensureRedisInitialized();
+
+  const existing = await redis.hget(REDIS_SPREADSHEETS_KEY, y);
+  if (existing && String(existing).trim()) {
+    return String(existing).trim();
+  }
+
+  // Fallback for legacy seed year before Redis write completes
+  if (y === LEGACY_SEED_YEAR && process.env.SPREADSHEET_ID) {
+    const legacyId = String(process.env.SPREADSHEET_ID).trim();
+    await redis.hset(REDIS_SPREADSHEETS_KEY, { [y]: legacyId });
+    return legacyId;
+  }
+
+  if (!autoCreate) {
+    return "";
+  }
+
+  const { hasOAuthConfig, createYearlySpreadsheet } = require("./sheet-helper");
+  if (!hasOAuthConfig()) {
+    throw new Error(
+      `No Google Spreadsheet configured for year ${y}. Link a sheet in 'View Excel Sheet' or configure OAuth credentials for auto-creation.`
+    );
+  }
+
+  const lockKey = `${REDIS_PREFIX}:lock:create-sheet:${y}`;
+  const acquired = await redis.set(lockKey, "1", { nx: true, ex: 45 });
+
+  if (!acquired) {
+    // Another concurrent request is creating this year's spreadsheet; wait briefly and read it
+    for (let i = 0; i < 15; i++) {
+      await sleep(1000);
+      const id = await redis.hget(REDIS_SPREADSHEETS_KEY, y);
+      if (id && String(id).trim()) return String(id).trim();
+    }
+    throw new Error(`Timed out waiting for year ${y} spreadsheet creation. Please retry.`);
+  }
+
+  try {
+    // Double-check inside lock
+    const recheck = await redis.hget(REDIS_SPREADSHEETS_KEY, y);
+    if (recheck && String(recheck).trim()) {
+      return String(recheck).trim();
+    }
+
+    const created = await createYearlySpreadsheet(y);
+    await redis.hset(REDIS_SPREADSHEETS_KEY, { [y]: created.spreadsheetId });
+    return created.spreadsheetId;
+  } finally {
+    await redis.del(lockKey).catch(() => {});
+  }
+}
+
+async function getSpreadsheetIdForDate(dateInput, options = {}) {
+  const { getZonedDate } = require("./sheet-helper");
+  let targetYear;
+  if (typeof dateInput === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
+    targetYear = dateInput.trim().slice(0, 4);
+  } else {
+    targetYear = String(getZonedDate(dateInput || new Date()).fullYear);
+  }
+  return getSpreadsheetIdForYear(targetYear, options);
+}
+
 async function syncTodayFromSheet(date) {
   try {
     const { sheets, getCurrentSheetName, ensureSheetExists, getValidTodayKeys } = require("./sheet-helper");
-    const spreadsheetId = process.env.SPREADSHEET_ID;
-    if (!spreadsheetId) return {};
-
     const targetDate = date ? String(date).trim() : getZonedTodayDate();
+    const spreadsheetId = await getSpreadsheetIdForDate(targetDate, { autoCreate: true });
+    if (!spreadsheetId) return {};
     const sheetName = getCurrentSheetName(targetDate);
     
     let response;
@@ -792,5 +908,9 @@ module.exports = {
   getTodayStatusData,
   getOrderedNames,
   setOrderedNames,
+  getYearlySpreadsheets,
+  setYearlySpreadsheet,
+  getSpreadsheetIdForYear,
+  getSpreadsheetIdForDate,
   isRedisConfigured: Boolean(redis),
 };

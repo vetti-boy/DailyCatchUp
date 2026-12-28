@@ -36,7 +36,7 @@
     <div class="header">
         <div class="brand">IP Team Portal</div>
         <div class="top-actions">
-            <a id="sheet-link" class="btn btn-ghost" href="#" target="_blank">📊 View Excel Sheet</a>
+            <button type="button" id="sheet-link" class="btn btn-ghost" onclick="openSheetsModal()">📊 View Excel Sheet</button>
             <button class="btn btn-ghost" id="team-holiday-btn" onclick="openTeamHolidayModal()">🌴 Mark Team Holiday</button>
         </div>
     </div>
@@ -114,6 +114,35 @@
         </div>
     </div>
 </div>
+
+    <!-- YEARLY GOOGLE SHEETS MODAL -->
+    <div id="sheets-modal" class="modal">
+        <div class="modal-content" style="border-top: 4px solid var(--accent); max-width: 540px; width: 92%;">
+            <h3 style="color: var(--accent); margin-bottom: 8px;">📊 Yearly Excel Sheets</h3>
+            <p style="font-size: 0.9rem; color: var(--muted); margin-bottom: 14px;">
+                Each year uses its own Google Spreadsheet. Open the current year or browse archived previous years below.
+            </p>
+            <div id="sheets-list-container" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px;">
+                <div style="color: var(--muted); font-size: 0.9rem;">Loading sheets...</div>
+            </div>
+
+            <div style="border-top: 1px solid var(--border); padding-top: 14px; margin-top: 8px;">
+                <div style="font-size: 0.85rem; font-weight: 600; color: var(--accent); margin-bottom: 8px;">➕ Add / Prepare Year Sheet</div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                    <input type="number" id="sheet-year-input" min="2020" max="2100" placeholder="Year" style="width: 90px; background: #292e38; color: #e8edf5; border: 1px solid #3f4655; border-radius: 8px; padding: 8px 10px; font: inherit;" />
+                    <input type="text" id="sheet-url-input" placeholder="Paste Google Sheet URL or ID (optional if auto-creating)" style="flex: 1; min-width: 180px; background: #292e38; color: #e8edf5; border: 1px solid #3f4655; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 0.85rem;" />
+                </div>
+                <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap;">
+                    <button type="button" class="btn btn-ghost btn-sm" id="sheet-link-save-btn" onclick="linkYearlySheet()">🔗 Link Sheet</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="sheet-auto-create-btn" onclick="autoCreateYearlySheet()" style="display: none;">✨ Auto-Create Sheet</button>
+                </div>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; margin-top: 16px;">
+                <button type="button" class="btn btn-ghost" onclick="closeSheetsModal()">Close</button>
+            </div>
+        </div>
+    </div>
 
     <!-- TEAM HOLIDAY MODAL -->
     <div id="team-holiday-modal" class="modal">
@@ -315,15 +344,131 @@
         }
     });
 
-    async function init() {
-        await loadOptions();
+    let yearlySheetsData = { url: '#', currentYear: String(new Date().getFullYear()), autoCreateEnabled: false, sheets: [] };
+
+    async function loadYearlySheets() {
         try {
             const urlRes = await fetch('/api/sheet-url');
-            const urlData = await urlRes.json();
-            if (urlData.url) document.getElementById('sheet-link').href = urlData.url;
+            if (urlRes.ok) {
+                yearlySheetsData = await urlRes.json();
+            }
         } catch (e) {
             console.error("Could not fetch sheet URL:", e);
         }
+        return yearlySheetsData;
+    }
+
+    function renderYearlySheetsModal() {
+        const container = document.getElementById('sheets-list-container');
+        const autoBtn = document.getElementById('sheet-auto-create-btn');
+        const yearInput = document.getElementById('sheet-year-input');
+        if (autoBtn) {
+            autoBtn.style.display = yearlySheetsData.autoCreateEnabled ? 'inline-flex' : 'none';
+        }
+        if (yearInput && !yearInput.value) {
+            yearInput.value = yearlySheetsData.currentYear || new Date().getFullYear();
+        }
+        if (!container) return;
+
+        const sheets = yearlySheetsData.sheets || [];
+        if (!sheets.length) {
+            container.innerHTML = '<div style="color: var(--muted); font-size: 0.9rem; padding: 10px 0;">No yearly sheets configured yet.</div>';
+            return;
+        }
+
+        container.innerHTML = sheets.map(s => {
+            const badge = s.isCurrent
+                ? '<span style="font-size:0.72rem;padding:2px 7px;border-radius:999px;background:rgba(40,167,69,0.18);color:#28a745;border:1px solid rgba(40,167,69,0.35);font-weight:600;">Current</span>'
+                : '<span style="font-size:0.72rem;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,0.06);color:var(--muted);border:1px solid var(--border);font-weight:600;">Archive</span>';
+            return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface2-solid);border:1px solid var(--border);border-radius:8px;padding:10px 12px;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <strong style="font-size:1rem;">📅 ${s.year}</strong>
+                        ${badge}
+                    </div>
+                    <a class="btn btn-primary btn-sm" href="${s.url}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">↗ Open Sheet</a>
+                </div>
+            `;
+        }).join('');
+    }
+
+    async function openSheetsModal() {
+        const modal = document.getElementById('sheets-modal');
+        if (!modal) return;
+        modal.style.display = 'flex';
+        const container = document.getElementById('sheets-list-container');
+        if (container) container.innerHTML = '<div style="color: var(--muted); font-size: 0.9rem;">Loading sheets...</div>';
+        await loadYearlySheets();
+        renderYearlySheetsModal();
+    }
+
+    function closeSheetsModal() {
+        const modal = document.getElementById('sheets-modal');
+        if (modal) modal.style.display = 'none';
+    }
+
+    async function linkYearlySheet() {
+        const year = String(document.getElementById('sheet-year-input')?.value || '').trim();
+        const urlOrId = String(document.getElementById('sheet-url-input')?.value || '').trim();
+        if (!/^\d{4}$/.test(year)) return showToast('Enter a valid 4-digit year.', 'error');
+        if (!urlOrId) return showToast('Paste a Google Sheet URL or ID.', 'error');
+
+        const btn = document.getElementById('sheet-link-save-btn');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch('/api/sheet-url', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ year, urlOrId })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Failed to link sheet');
+            yearlySheetsData.sheets = data.sheets || [];
+            document.getElementById('sheet-url-input').value = '';
+            renderYearlySheetsModal();
+            showToast(data.message || `Linked sheet for ${year}.`, 'success');
+        } catch (e) {
+            showToast(e.message || 'Unable to link sheet', 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    async function autoCreateYearlySheet() {
+        const year = String(document.getElementById('sheet-year-input')?.value || '').trim();
+        if (!/^\d{4}$/.test(year)) return showToast('Enter a valid 4-digit year.', 'error');
+
+        const confirmed = await showThemeConfirmModal({
+            title: '✨ Auto-Create Year Sheet',
+            message: `Create or ensure a Google Spreadsheet for ${year} inside your DailyCatchUp Drive folder?`,
+            okText: 'Yes, Create',
+            cancelText: 'Cancel'
+        });
+        if (!confirmed) return;
+
+        const btn = document.getElementById('sheet-auto-create-btn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Creating...'; }
+        try {
+            const res = await fetch('/api/sheet-url', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ year, action: 'create' })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Failed to create sheet');
+            yearlySheetsData.sheets = data.sheets || [];
+            renderYearlySheetsModal();
+            showToast(data.message || `Spreadsheet ready for ${year}.`, 'success');
+        } catch (e) {
+            showToast(e.message || 'Unable to auto-create sheet', 'error');
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = '✨ Auto-Create Sheet'; }
+        }
+    }
+
+    async function init() {
+        await loadOptions();
+        await loadYearlySheets();
         loadDailyStatus();
     }
 
