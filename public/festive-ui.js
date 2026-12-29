@@ -25,7 +25,7 @@
         id: 'christmas',
         icon: '🎄',
         title: 'Merry Christmas!',
-        message: 'Wishing the entire IP Team warmth, joy, and wonderful holidays! ✨',
+        message: 'Wishing the entire IP Team warmth, joy, and cheer! ✨',
         bg: 'radial-gradient(ellipse at top, #132a20 0%, #0b1614 48%, #090b10 100%)',
         accent: '#ef4444',
         accentHover: '#dc2626',
