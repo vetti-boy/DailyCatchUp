@@ -380,102 +380,267 @@
     let width = 0;
     let height = 0;
     const resize = () => {
-      width = canvas.width = window.innerWidth;
-      height = canvas.height = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
     window.addEventListener('resize', resize);
 
-    const palette = ['#fbbf24', '#fde047', '#f97316', '#f43f5e', '#38bdf8', '#a855f7', '#34d399', '#ffffff'];
+    const palettes = [
+      { core: '#fffbe6', main: '#ffd166', tail: '#f59e0b', glow: 'rgba(255, 200, 80, 0.32)' }, // Classic Golden Willow
+      { core: '#fff7ed', main: '#fcd34d', tail: '#ea580c', glow: 'rgba(251, 146, 60, 0.28)' }, // Warm Champagne Amber
+      { core: '#f0f9ff', main: '#fde68a', tail: '#38bdf8', glow: 'rgba(56, 189, 248, 0.26)' }, // Gold & Ice Blue
+      { core: '#fff1f2', main: '#fda4af', tail: '#f43f5e', glow: 'rgba(244, 63, 94, 0.26)' },  // Rose Gold
+      { core: '#faf5ff', main: '#f5d0fe', tail: '#a855f7', glow: 'rgba(168, 85, 247, 0.25)' }, // Amethyst Spark
+    ];
+
     const rockets = [];
     const particles = [];
+    const sparks = [];
+    const flashes = [];
 
-    function launchRocket() {
+    function launchRocket(forcedX) {
+      const pal = Math.random() < 0.58
+        ? palettes[Math.floor(Math.random() * 2)] // Favor lush golden willows like classic New Year fireworks
+        : palettes[Math.floor(Math.random() * palettes.length)];
+      const types = ['willow', 'willow', 'chrysanthemum', 'crown', 'dual'];
+      const type = types[Math.floor(Math.random() * types.length)];
+
+      // Distribute across full sky, with extra presence along upper sky and left/right sides
+      let x = forcedX;
+      if (x == null) {
+        const lane = Math.random();
+        if (lane < 0.38) x = width * (0.08 + Math.random() * 0.24);
+        else if (lane < 0.76) x = width * (0.68 + Math.random() * 0.24);
+        else x = width * (0.32 + Math.random() * 0.36);
+      }
+
+      const targetY = height * (0.12 + Math.random() * 0.28);
+      const speed = 9 + Math.random() * 3.8;
       rockets.push({
-        x: width * (0.1 + Math.random() * 0.8),
-        y: height + 10,
-        vx: (Math.random() - 0.5) * 1.4,
-        vy: -(7 + Math.random() * 4.2),
-        targetY: height * (0.12 + Math.random() * 0.36),
-        color: palette[Math.floor(Math.random() * palette.length)],
+        x,
+        y: height + 16,
+        vx: (Math.random() - 0.5) * 1.1,
+        vy: -speed,
+        targetY,
+        pal,
+        type,
         trail: [],
       });
     }
 
-    function explode(x, y, baseColor) {
-      const count = 42 + Math.floor(Math.random() * 24);
-      const useMix = Math.random() > 0.45;
-      for (let i = 0; i < count; i++) {
-        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
-        const speed = 1.6 + Math.random() * 4.2;
-        particles.push({
-          x,
-          y,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          alpha: 1,
-          decay: 0.012 + Math.random() * 0.016,
-          size: 1.8 + Math.random() * 2.2,
-          color: useMix ? palette[Math.floor(Math.random() * palette.length)] : baseColor,
-        });
+    function createParticle(x, y, angle, speed, color, coreColor, opts = {}) {
+      return {
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        alpha: 1,
+        decay: opts.decay ?? (0.0065 + Math.random() * 0.0065),
+        drag: opts.drag ?? 0.968,
+        gravity: opts.gravity ?? 0.085,
+        size: opts.size ?? (2.1 + Math.random() * 1.5),
+        color,
+        coreColor,
+        twinkle: opts.twinkle ?? false,
+        flickerPhase: Math.random() * Math.PI * 2,
+        trail: [],
+        maxTrail: opts.maxTrail ?? 16,
+        emitSparks: opts.emitSparks ?? true,
+      };
+    }
+
+    function explode(x, y, pal, type) {
+      const scale = Math.max(0.75, Math.min(1.25, Math.min(width, height) / 760));
+
+      // Sky bloom flash right behind the burst
+      flashes.push({
+        x,
+        y,
+        radius: 170 * scale,
+        alpha: 0.95,
+        decay: 0.032,
+        color: pal.glow,
+      });
+
+      if (type === 'willow') {
+        const count = Math.floor(72 + Math.random() * 24);
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.08;
+          const speed = (4.2 + Math.random() * 5.8) * scale;
+          particles.push(
+            createParticle(x, y, angle, speed, pal.main, pal.core, {
+              gravity: 0.115,
+              drag: 0.962,
+              decay: 0.0048 + Math.random() * 0.0038,
+              size: 2.2 + Math.random() * 1.4,
+              maxTrail: 22,
+              twinkle: i % 3 === 0,
+              emitSparks: true,
+            })
+          );
+        }
+      } else if (type === 'crown') {
+        // Outer golden brocade crown
+        const outer = 68;
+        for (let i = 0; i < outer; i++) {
+          const angle = (Math.PI * 2 * i) / outer + (Math.random() - 0.5) * 0.06;
+          const speed = (7.2 + Math.random() * 3.4) * scale;
+          particles.push(
+            createParticle(x, y, angle, speed, '#ffd166', '#fffbe6', {
+              gravity: 0.125,
+              drag: 0.96,
+              decay: 0.0052 + Math.random() * 0.0035,
+              size: 2.4 + Math.random() * 1.3,
+              maxTrail: 24,
+              twinkle: true,
+              emitSparks: true,
+            })
+          );
+        }
+        // Bright inner star ring
+        const inner = 30;
+        for (let i = 0; i < inner; i++) {
+          const angle = (Math.PI * 2 * i) / inner;
+          const speed = (3.4 + Math.random() * 1.2) * scale;
+          particles.push(
+            createParticle(x, y, angle, speed, pal.tail, pal.core, {
+              gravity: 0.075,
+              drag: 0.965,
+              decay: 0.009 + Math.random() * 0.004,
+              size: 2.2,
+              maxTrail: 12,
+              emitSparks: false,
+            })
+          );
+        }
+      } else if (type === 'dual') {
+        const secondPal = palettes[(palettes.indexOf(pal) + 2) % palettes.length];
+        const count = 84;
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.06;
+          const isOuter = i % 2 === 0;
+          const speed = (isOuter ? 8.2 + Math.random() * 2.2 : 4.6 + Math.random() * 1.6) * scale;
+          const pColor = isOuter ? pal.main : secondPal.tail;
+          particles.push(
+            createParticle(x, y, angle, speed, pColor, pal.core, {
+              gravity: isOuter ? 0.105 : 0.085,
+              drag: 0.964,
+              decay: 0.006 + Math.random() * 0.004,
+              size: isOuter ? 2.5 : 2.0,
+              maxTrail: isOuter ? 20 : 14,
+              twinkle: isOuter,
+            })
+          );
+        }
+      } else {
+        // Big realistic chrysanthemum
+        const count = Math.floor(88 + Math.random() * 26);
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.07;
+          const ringSpeed = (5.4 + Math.random() * 5.4) * scale;
+          particles.push(
+            createParticle(x, y, angle, ringSpeed, pal.main, pal.core, {
+              gravity: 0.09,
+              drag: 0.966,
+              decay: 0.0058 + Math.random() * 0.0042,
+              size: 2.2 + Math.random() * 1.4,
+              maxTrail: 19,
+              twinkle: i % 4 === 0,
+            })
+          );
+        }
       }
     }
 
-    // Immediate opening burst so the effect is visible right away
-    launchRocket();
-    setTimeout(launchRocket, 350);
-    setTimeout(launchRocket, 800);
+    // Immediate opening grand bursts framing left, center-top, and right
+    launchRocket(width * 0.18);
+    setTimeout(() => launchRocket(width * 0.82), 260);
+    setTimeout(() => launchRocket(width * 0.5), 620);
 
     let lastLaunch = performance.now();
     function tick(now) {
+      ctx.globalCompositeOperation = 'source-over';
       ctx.clearRect(0, 0, width, height);
 
-      if (now - lastLaunch > 950 + Math.random() * 900) {
+      if (now - lastLaunch > 1100 + Math.random() * 1050) {
         launchRocket();
-        if (Math.random() > 0.65) launchRocket();
+        if (Math.random() > 0.55) {
+          setTimeout(() => launchRocket(), 220 + Math.random() * 280);
+        }
         lastLaunch = now;
       }
 
-      // Update rockets
+      // Soft ambient burst flashes
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = flashes.length - 1; i >= 0; i--) {
+        const f = flashes[i];
+        f.alpha -= f.decay;
+        if (f.alpha <= 0) {
+          flashes.splice(i, 1);
+          continue;
+        }
+        const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.radius);
+        grad.addColorStop(0, f.color);
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.globalAlpha = f.alpha;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Update rising rockets
       for (let i = rockets.length - 1; i >= 0; i--) {
         const r = rockets[i];
         r.trail.push({ x: r.x, y: r.y });
-        if (r.trail.length > 7) r.trail.shift();
+        if (r.trail.length > 14) r.trail.shift();
 
         r.x += r.vx;
         r.y += r.vy;
-        r.vy += 0.04;
+        r.vy += 0.095;
 
-        ctx.beginPath();
-        for (let t = 0; t < r.trail.length; t++) {
-          const p = r.trail[t];
-          if (t === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
+        // Rising comet tail
+        for (let t = 1; t < r.trail.length; t++) {
+          const prev = r.trail[t - 1];
+          const curr = r.trail[t];
+          const ratio = t / r.trail.length;
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(curr.x, curr.y);
+          ctx.strokeStyle = r.pal.main;
+          ctx.globalAlpha = ratio * 0.72;
+          ctx.lineWidth = ratio * 2.8;
+          ctx.stroke();
         }
-        ctx.strokeStyle = r.color;
-        ctx.globalAlpha = 0.65;
-        ctx.lineWidth = 2;
-        ctx.stroke();
 
+        // Bright rocket head
         ctx.beginPath();
-        ctx.arc(r.x, r.y, 2.5, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.globalAlpha = 0.95;
+        ctx.arc(r.x, r.y, 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = r.pal.core;
+        ctx.globalAlpha = 1;
         ctx.fill();
 
-        if (r.y <= r.targetY || r.vy >= -0.5) {
-          explode(r.x, r.y, r.color);
+        if (r.y <= r.targetY || r.vy >= -0.6) {
+          explode(r.x, r.y, r.pal, r.type);
           rockets.splice(i, 1);
         }
       }
 
-      // Update burst particles
+      // Update lush drooping burst streaks
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
+        p.trail.push({ x: p.x, y: p.y });
+        if (p.trail.length > p.maxTrail) p.trail.shift();
+
         p.x += p.vx;
         p.y += p.vy;
-        p.vx *= 0.982;
-        p.vy = p.vy * 0.982 + 0.055;
+        p.vx *= p.drag;
+        p.vy = p.vy * p.drag + p.gravity;
         p.alpha -= p.decay;
 
         if (p.alpha <= 0) {
@@ -483,13 +648,69 @@
           continue;
         }
 
-        ctx.globalAlpha = Math.max(0, p.alpha);
-        ctx.fillStyle = p.color;
+        // Occasional crackling micro-sparks falling off willow tails
+        if (p.emitSparks && p.alpha > 0.25 && Math.random() < 0.075 && sparks.length < 180) {
+          sparks.push({
+            x: p.x,
+            y: p.y,
+            vx: p.vx * 0.2 + (Math.random() - 0.5) * 0.8,
+            vy: p.vy * 0.2 + Math.random() * 0.6,
+            alpha: p.alpha * 0.8,
+            decay: 0.032 + Math.random() * 0.025,
+            size: 0.9 + Math.random() * 0.9,
+            color: p.coreColor,
+          });
+        }
+
+        const twinkleBoost = p.twinkle
+          ? 0.6 + 0.4 * Math.sin(now * 0.028 + p.flickerPhase)
+          : 1;
+        const effectiveAlpha = Math.max(0, p.alpha * twinkleBoost);
+
+        // Draw silky tapered trail
+        if (p.trail.length > 1) {
+          for (let t = 1; t < p.trail.length; t++) {
+            const prev = p.trail[t - 1];
+            const curr = p.trail[t];
+            const ratio = t / p.trail.length;
+            ctx.beginPath();
+            ctx.moveTo(prev.x, prev.y);
+            ctx.lineTo(curr.x, curr.y);
+            ctx.strokeStyle = ratio > 0.72 ? p.coreColor : p.color;
+            ctx.globalAlpha = effectiveAlpha * ratio * 0.78;
+            ctx.lineWidth = Math.max(0.7, ratio * p.size * 1.15);
+            ctx.lineCap = 'round';
+            ctx.stroke();
+          }
+        }
+
+        // Glowing tip ember
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * 0.9, 0, Math.PI * 2);
+        ctx.fillStyle = p.coreColor;
+        ctx.globalAlpha = effectiveAlpha;
         ctx.fill();
       }
 
+      // Draw tiny shimmering falling ember sparks
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        s.x += s.vx;
+        s.y += s.vy;
+        s.vy += 0.035;
+        s.alpha -= s.decay;
+        if (s.alpha <= 0) {
+          sparks.splice(i, 1);
+          continue;
+        }
+        ctx.globalAlpha = Math.max(0, s.alpha);
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       requestAnimationFrame(tick);
     }
