@@ -200,6 +200,36 @@
         color: var(--accent);
         margin-right: 4px;
       }
+      .festive-wish-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .festive-toggle-btn {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(251, 191, 36, 0.35);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 4px 10px;
+        height: 28px;
+        cursor: pointer;
+        font-size: 0.78rem;
+        font-weight: 600;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        transition: color 0.15s, border-color 0.15s, background 0.15s;
+      }
+      .festive-toggle-btn:hover {
+        border-color: rgba(251, 191, 36, 0.65);
+        background: rgba(251, 191, 36, 0.14);
+      }
+      .festive-toggle-btn.is-off {
+        border-color: rgba(255, 255, 255, 0.16);
+        color: var(--muted);
+      }
       .festive-wish-close {
         background: transparent;
         border: 1px solid rgba(255, 255, 255, 0.14);
@@ -366,9 +396,39 @@
     }
   }
 
+  const FIREWORKS_PREF_KEY = 'newyear_fireworks_enabled';
+  let activeFireworksController = null;
+
+  function isFireworksEnabled() {
+    try {
+      const saved = localStorage.getItem(FIREWORKS_PREF_KEY);
+      if (saved === '0' || saved === 'false') return false;
+      if (saved === '1' || saved === 'true') return true;
+    } catch {}
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return false;
+    }
+    return true;
+  }
+
+  function setFireworksEnabled(enabled) {
+    try {
+      localStorage.setItem(FIREWORKS_PREF_KEY, enabled ? '1' : '0');
+    } catch {}
+  }
+
+  function stopNewYearFireworks() {
+    if (activeFireworksController) {
+      activeFireworksController.stop();
+      activeFireworksController = null;
+    }
+    const existing = document.getElementById('festive-fireworks-canvas');
+    if (existing) existing.remove();
+  }
+
   function renderNewYearFireworks() {
-    if (document.getElementById('festive-fireworks-canvas')) return;
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    stopNewYearFireworks();
+    if (!isFireworksEnabled()) return;
 
     const canvas = document.createElement('canvas');
     canvas.id = 'festive-fireworks-canvas';
@@ -379,6 +439,10 @@
 
     let width = 0;
     let height = 0;
+    let stopped = false;
+    let rafId = 0;
+    const timeouts = [];
+
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       width = window.innerWidth;
@@ -404,6 +468,7 @@
     const flashes = [];
 
     function launchRocket(forcedX) {
+      if (stopped || document.hidden) return;
       const pal = Math.random() < 0.58
         ? palettes[Math.floor(Math.random() * 2)] // Favor lush golden willows like classic New Year fireworks
         : palettes[Math.floor(Math.random() * palettes.length)];
@@ -559,24 +624,30 @@
 
     // Immediate opening grand bursts framing left, center-top, and right
     launchRocket(width * 0.18);
-    setTimeout(() => launchRocket(width * 0.82), 260);
-    setTimeout(() => launchRocket(width * 0.5), 620);
+    timeouts.push(setTimeout(() => launchRocket(width * 0.82), 260));
+    timeouts.push(setTimeout(() => launchRocket(width * 0.5), 620));
 
     let lastLaunch = performance.now();
     function tick(now) {
+      if (stopped) return;
+      rafId = requestAnimationFrame(tick);
+
+      if (document.hidden) return;
+
       ctx.globalCompositeOperation = 'source-over';
       ctx.clearRect(0, 0, width, height);
 
       if (now - lastLaunch > 1100 + Math.random() * 1050) {
         launchRocket();
         if (Math.random() > 0.55) {
-          setTimeout(() => launchRocket(), 220 + Math.random() * 280);
+          timeouts.push(setTimeout(() => launchRocket(), 220 + Math.random() * 280));
         }
         lastLaunch = now;
       }
 
       // Soft ambient burst flashes
       ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
       for (let i = flashes.length - 1; i >= 0; i--) {
         const f = flashes[i];
         f.alpha -= f.decay;
@@ -679,7 +750,6 @@
             ctx.strokeStyle = ratio > 0.72 ? p.coreColor : p.color;
             ctx.globalAlpha = effectiveAlpha * ratio * 0.78;
             ctx.lineWidth = Math.max(0.7, ratio * p.size * 1.15);
-            ctx.lineCap = 'round';
             ctx.stroke();
           }
         }
@@ -692,7 +762,7 @@
         ctx.fill();
       }
 
-      // Draw tiny shimmering falling ember sparks
+      // Shimmering ember sparks
       for (let i = sparks.length - 1; i >= 0; i--) {
         const s = sparks[i];
         s.x += s.vx;
@@ -712,10 +782,19 @@
 
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
-      requestAnimationFrame(tick);
     }
 
-    requestAnimationFrame(tick);
+    rafId = requestAnimationFrame(tick);
+
+    activeFireworksController = {
+      stop() {
+        stopped = true;
+        cancelAnimationFrame(rafId);
+        timeouts.forEach(clearTimeout);
+        window.removeEventListener('resize', resize);
+        ctx.clearRect(0, 0, width, height);
+      },
+    };
   }
 
   function renderWishBanner(cfg, todayIso) {
@@ -753,6 +832,34 @@
 
     content.append(icon, text);
 
+    const actions = document.createElement('div');
+    actions.className = 'festive-wish-actions';
+
+    if (cfg.id === 'newyear') {
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.id = 'festive-fireworks-toggle';
+      toggleBtn.className = 'festive-toggle-btn';
+
+      const syncLabel = () => {
+        const enabled = isFireworksEnabled();
+        toggleBtn.textContent = enabled ? '🎆 Fireworks: On' : '🎆 Fireworks: Off';
+        toggleBtn.title = enabled ? 'Turn off fireworks animation' : 'Turn on fireworks animation';
+        toggleBtn.classList.toggle('is-off', !enabled);
+      };
+      syncLabel();
+
+      toggleBtn.onclick = () => {
+        const next = !isFireworksEnabled();
+        setFireworksEnabled(next);
+        if (next) renderNewYearFireworks();
+        else stopNewYearFireworks();
+        syncLabel();
+      };
+
+      actions.appendChild(toggleBtn);
+    }
+
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'festive-wish-close';
@@ -764,7 +871,8 @@
       try { sessionStorage.setItem(dismissKey, '1'); } catch {}
     };
 
-    banner.append(content, closeBtn);
+    actions.appendChild(closeBtn);
+    banner.append(content, actions);
     tabs.parentNode.insertBefore(banner, tabs);
   }
 
